@@ -29,7 +29,7 @@ from datetime import datetime, timedelta, timezone
 CELL, GAP = 11, 3
 PITCH = CELL + GAP
 MX, MTOP, MBOT = 16, 26, 30
-STEPS_PER_SEC = 7
+STEPS_PER_SEC = 9
 PAUSE_STEPS = 26
 BASE_LEN = 5
 
@@ -236,107 +236,92 @@ def validate_game(grid, route, eats, growth):
 
 
 def render(grid, counts, months, route, eats, growth, theme, opts):
+    """Smooth rounded segments travel along a validated Snake path."""
     t = THEMES[theme]
     ncols = len(grid)
-    n = len(route)
-    total = n + PAUSE_STEPS
-    dur = total / STEPS_PER_SEC
-
-    def pct(s):
-        return round(s / total * 100, 3)
-
-    def xy(c, r):
-        return MX + c * PITCH, MTOP + r * PITCH
-
-    def length_at(s):
-        return BASE_LEN + bisect_right(growth, s)
-
-    intervals, open_iv, prev = {}, {}, set()
-    for s in range(n):
-        bod = set(route[max(0, s - length_at(s) + 1): s + 1])
-        for cell in bod - prev:
-            open_iv[cell] = s
-        for cell in prev - bod:
-            intervals.setdefault(cell, []).append((open_iv.pop(cell), s))
-        prev = bod
-    for cell, st in open_iv.items():
-        intervals.setdefault(cell, []).append((st, total))
-
-    eaten_step = {cell: s for s, cell in eats}
+    path = list(route)
+    length = lambda step: BASE_LEN + bisect_right(growth, step)
+    # Keep moving as the last contribution disappears; fade directly into
+    # the next round rather than holding the completed board.
+    end_steps = 7
+    direction = None
+    for _ in range(end_steps):
+        c, r = path[-1]
+        occupied = set(path[-length(len(route)-1):])
+        candidates = [(c+1, r), (c-1, r), (c, r+1), (c, r-1)]
+        free = [(nc, nr) for nc, nr in candidates
+                if 0 <= nc < ncols and 0 <= nr < len(grid[nc])
+                and (nc, nr) not in occupied]
+        if free:
+            if direction:
+                preferred = (c+direction[0], r+direction[1])
+            else:
+                preferred = None
+            nxt = preferred if preferred in free else free[0]
+            direction = (nxt[0]-c, nxt[1]-r)
+            path.append(nxt)
+        else:
+            # The tail is already fading. Avoid any self-collision.
+            path.append(path[-1])
+    n = len(path)
+    end = len(route) - 1
+    duration = max(n / STEPS_PER_SEC, 1)
+    pct = lambda step: round(step / n * 100, 4)
+    center = lambda cell: (MX + cell[0]*PITCH + CELL/2, MTOP + cell[1]*PITCH + CELL/2)
     css, body = [], []
-    for c in range(ncols):
-        for r in range(len(grid[c])):
-            x, y = xy(c, r)
-            base = t["levels"][grid[c][r]]
-            ivs = intervals.get((c, r), [])
-            cls = f"c{c}_{r}"
-            body.append(f'<rect class="{cls}" x="{x}" y="{y}" width="{CELL}" height="{CELL}" rx="2.5" fill="{base}"/>')
-            if not ivs:
-                continue
-            stops = [(0.0, base)]
-            for a, b in ivs:
-                post = base if (c, r) not in eaten_step or eaten_step[(c, r)] > b else t["levels"][0]
-                pa = pct(a)
-                stops += [(max(pa - .05, 0), None), (pa, t["head"])]
-                for age, col in t["ramp"]:
-                    if a + age < b:
-                        stops.append((pct(a + age), col))
-                if b < total:
-                    pb = pct(b)
-                    stops += [(max(pb - .05, 0), None), (pb, post)]
-            frames, last = [], base
-            for p, col in stops:
-                col = last if col is None else col
-                frames.append(f"{p}% {{ fill:{col}; }}")
-                last = col
-            frames.append(f"100% {{ fill:{last}; }}")
-            css.append(f"@keyframes k{cls} {{ {' '.join(frames)} }}\n.{cls} {{ animation:k{cls} {dur:.1f}s linear infinite; }}")
+    eaten_step = {cell: step for step, cell in eats}
+    for c, column in enumerate(grid):
+        for r, level in enumerate(column):
+            x, y = MX+c*PITCH, MTOP+r*PITCH
+            rect = f'x="{x}" y="{y}" width="{CELL}" height="{CELL}" rx="2.4"'
+            body.append(f'<rect {rect} fill="{t["levels"][0]}"/>')
+            if level:
+                cls = f'f{c}_{r}'
+                body.append(f'<rect class="food {cls}" {rect} fill="{t["levels"][level]}"/>')
+                at = pct(eaten_step[(c,r)])
+                before = max(at - 0.24, 0)
+                restore = pct(end + 3)
+                css.append(f'@keyframes {cls} {{ 0% {{opacity:1}} {before}% {{opacity:1}} {at}% {{opacity:0}} {restore}% {{opacity:0}} 100% {{opacity:1}} }} .{cls} {{animation:{cls} {duration:.3f}s linear infinite}}')
+
+    maxlen = BASE_LEN + len(growth)
+    # Paint the tail first. Rounded, softly tapering blocks retain the
+    # classic contribution-snake silhouette, but move continuously.
+    for i in reversed(range(maxlen)):
+        cls = f's{i}'
+        amount = min(i / max(maxlen-1, 1), 1)
+        size = 13.3 - 5.6 * (amount ** 4)
+        if i == 0:
+            color = t["head"]
+        elif i < 4:
+            color = t["ramp"][0][1]
+        elif i < 12:
+            color = t["snake"]
+        else:
+            color = t["ramp"][2][1]
+        body.append(f'<rect class="snake {cls}" x="{-size/2:.2f}" y="{-size/2:.2f}" width="{size:.2f}" height="{size:.2f}" rx="{min(4.4,size/2):.2f}" fill="{color}"/>')
+        keys = []
+        for step in range(n):
+            x, y = center(path[max(0, step-i)])
+            active = step >= i and i < length(min(step,end))
+            fade = max(0.0, 1.0 - max(0, step-end) / end_steps)
+            opacity = fade if active else 0
+            keys.append(f'{pct(step)}% {{ transform:translate({x:g}px,{y:g}px); opacity:{opacity:.3f}; }}')
+        x,y = center(path[max(0,n-1-i)])
+        keys.append(f'100% {{transform:translate({x:g}px,{y:g}px);opacity:0}}')
+        css.append(f'@keyframes {cls} {{ {" ".join(keys)} }} .{cls} {{ animation:{cls} {duration:.3f}s linear infinite; }}')
 
     for c, label in months:
-        x, _ = xy(c, 0)
-        body.append(f'<text class="lab" x="{x}" y="14">{label}</text>')
-
-    lx = MX + ncols * PITCH - GAP - 5 * (CELL + 3) - 62
-    ly = MTOP + 7 * PITCH + 8
-    body.append(f'<text class="lab" x="{lx-30}" y="{ly+9}">less</text>')
-    for i in range(5):
-        body.append(f'<rect x="{lx+i*(CELL+3)}" y="{ly}" width="{CELL}" height="{CELL}" rx="2.5" fill="{t["levels"][i]}"/>')
-    body.append(f'<text class="lab" x="{lx+5*(CELL+3)+8}" y="{ly+9}">more</text>')
-
-    if opts.counter:
-        total_commits = sum(counts[c][r] for _, (c, r) in eats)
-        states, val = [(0, 0)], 0
-        for s, (c, r) in eats:
-            val += counts[c][r]
-            states.append((s, val))
-        body.append(f'<text class="lab" x="{MX}" y="{ly+9}">$ commits eaten:</text>')
-        for i, (s, v) in enumerate(states):
-            a = pct(s)
-            b = pct(states[i + 1][0]) if i + 1 < len(states) else 100.0
-            if b <= a:
-                continue
-            fr = (f"0% {{ opacity:0; }} {a}% {{ opacity:1; }} {b}% {{ opacity:0; }} 100% {{ opacity:0; }}"
-                  if b < 100 else f"0% {{ opacity:0; }} {a}% {{ opacity:1; }} 100% {{ opacity:1; }}")
-            css.append(f"@keyframes m{i} {{ {fr} }}\n.m{i} {{ animation:m{i} {dur:.1f}s steps(1,end) infinite; }}")
-            body.append(f'<text class="cnt m{i}" opacity="0" x="{MX+102}" y="{ly+9}">{v}/{total_commits}</text>')
-
-    w = MX * 2 + ncols * PITCH - GAP
-    h = MTOP + 7 * PITCH - GAP + MBOT
-    frame_open = frame_close = ""
-    if opts.frame:
-        frame_open = f'<rect x="1" y="1" width="{w-2}" height="{h-2}" rx="12" fill="{t["frame_bg"]}" stroke="{t["frame_border"]}"/>'
-        frame_close = f'<rect x="1" y="1" width="{w-2}" height="{h-2}" rx="12" fill="none" stroke="{t["frame_border"]}"/>'
-    mono = "ui-monospace,'SF Mono',Menlo,Consolas,monospace"
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}">
-  <style>
-    .lab {{ font-family:{mono}; font-size:9.5px; fill:{t['text']}; }}
-    .cnt {{ font-family:{mono}; font-size:9.5px; fill:{t['snake']}; }}
-    @media (prefers-reduced-motion) {{ * {{ animation:none !important; }} }}
-    {chr(10).join(css)}
-  </style>
-  {frame_open}
-  {chr(10).join('  ' + b for b in body)}
-  {frame_close}
+        x, _ = center((c, 0))
+        body.append(f'<text class="lab" x="{x-CELL/2:g}" y="15">{label.title()}</text>')
+    w = MX*2+ncols*PITCH-GAP
+    h = MTOP+7*PITCH-GAP+18
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="Animated GitHub contribution snake">
+<style>
+.lab {{ font-family:system-ui,-apple-system,sans-serif; font-size:10px; fill:{t['text']}; }}
+@media (prefers-reduced-motion: reduce) {{ .food {{animation:none !important; opacity:1 !important}} .snake {{display:none}} }}
+{chr(10).join(css)}
+</style>
+{chr(10).join(body)}
 </svg>
 """
 
@@ -378,7 +363,7 @@ def main():
     if months and months[0][0] == 0 and len(months) > 1 and months[1][0] <= 2:
         months = months[1:]
 
-    for cap in (36, 30, 24, 20, 16, 12, 8, 6, 5):
+    for cap in (24, 20, 16, 12, 8, 6, 5):
         route, eats, growth, maxlen, left = solve(grid, cap)
         if left == 0:
             break
