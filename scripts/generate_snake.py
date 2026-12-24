@@ -29,7 +29,7 @@ from datetime import datetime, timedelta, timezone
 CELL, GAP = 11, 3
 PITCH = CELL + GAP
 MX, MTOP, MBOT = 16, 26, 30
-STEPS_PER_SEC = 10
+STEPS_PER_SEC = 7
 PAUSE_STEPS = 26
 BASE_LEN = 5
 
