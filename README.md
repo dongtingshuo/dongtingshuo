@@ -6,4 +6,4 @@
   <img alt="Animated snake eating my GitHub contribution graph" width="100%" src="https://raw.githubusercontent.com/dongtingshuo/dongtingshuo/main/assets/github-snake.svg">
 </picture>
 
-<!-- Generated daily by Platane/snk via GitHub Actions. -->
+<!-- Generated daily by an MIT-licensed adaptation of https://github.com/dahan8473/snake-and-commits via GitHub Actions. -->
