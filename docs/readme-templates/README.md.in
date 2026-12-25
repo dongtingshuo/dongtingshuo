@@ -1,11 +1,3 @@
-# TingShuo Dong · 董庭硕
-
-**Artificial Intelligence undergraduate · Applied machine learning & software engineering**
-
-I work on multimodal learning, information retrieval and computer vision, with an emphasis on reproducible evaluation and practical software. I publish selected models, datasets and interactive demos alongside their implementation and evaluation records.
-
-人工智能专业本科生，关注多模态学习、信息检索与计算机视觉，重视实验可复现性和工程实现。这里展示我的公开代码、模型、数据集及交互演示。
-
 [![Hugging Face](https://img.shields.io/badge/Hugging%20Face-TingshuoDong-FFD21E?style=flat-square&logo=huggingface&logoColor=black)](https://huggingface.co/TingshuoDong) [![Public repositories](https://img.shields.io/badge/GitHub-public%20repositories-24292F?style=flat-square&logo=github&logoColor=white)](https://github.com/dongtingshuo?tab=repositories)
 
 ## Technical stack / 技术栈
