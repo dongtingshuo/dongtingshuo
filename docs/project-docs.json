@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "values": {
+    "title": "Contribution Activity"
+  },
+  "outputs": [
+    {
+      "template": "docs/readme-templates/README.md.in",
+      "output": "README.md"
+    }
+  ]
+}
